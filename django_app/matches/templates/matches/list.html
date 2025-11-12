@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8" />
+  <title>Correspondências Imóveis ↔ SHP</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root { color-scheme: light; }
+    body { background: #ffffff; color: #111; font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; margin: 20px; }
+    input, button, select { background: #fff; color: #111; border: 1px solid #bbb; }
+    table { width: 100%; border-collapse: collapse; background: #fff; color: #111; }
+    th, td { border: 1px solid #ddd; padding: 8px; }
+    th { background: #f5f5f5; text-align: left; }
+    caption { text-align: left; font-weight: 600; margin-bottom: 10px; }
+    .filters { margin-bottom: 16px; display: flex; gap: 8px; flex-wrap: wrap; }
+    .kv { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin-top: 12px; }
+    .kv section { border: 1px solid #ddd; padding: 8px; background: #fff; }
+    .kv h2 { font-size: 14px; margin: 0 0 6px; }
+    .pair { display: grid; grid-template-columns: 200px 1fr; gap: 8px; border-bottom: 1px dashed #eee; padding: 4px 0; }
+  </style>
+  </head>
+<body>
+  <h1>Correspondências entre Imoveis e SHP</h1>
+
+  <form class="filters" method="get">
+    <label>
+      Contrato
+      <select name="contrato_id">
+        <option value="">Todos</option>
+        {% for cid in contrato_options %}
+          <option value="{{ cid.0 }}" {% if params.contrato_id == cid.0 %}selected{% endif %}>{{ cid.1 }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Cidade
+      <select name="cidade">
+        <option value="">Todas</option>
+        {% for c in city_options %}
+          <option value="{{ c }}" {% if params.cidade == c %}selected{% endif %}>{{ c }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Bairro
+      <select name="bairro">
+        <option value="">Todos</option>
+        {% for b in bairro_options %}
+          <option value="{{ b }}" {% if params.bairro == b %}selected{% endif %}>{{ b }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Categoria
+      <select name="categoria">
+        <option value="">Todas</option>
+        {% for cat in category_options %}
+          <option value="{{ cat }}" {% if params.categoria == cat %}selected{% endif %}>{{ cat }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Filtrar</button>
+  </form>
+
+  <div class="filters" style="align-items:center;">
+    <span>Resultados: {{ total_count|default:0 }}</span>
+  </div>
+
+  <div class="filters" style="margin-top: 8px; gap: 12px;">
+    <a href="{% url 'export_results' %}?cidade={{ params.cidade|urlencode }}&bairro={{ params.bairro|urlencode }}&categoria={{ params.categoria|urlencode }}&contrato_id={{ params.contrato_id|urlencode }}&format=csv" class="button export-link">Exportar completo (CSV)</a>
+    <a href="{% url 'export_results' %}?cidade={{ params.cidade|urlencode }}&bairro={{ params.bairro|urlencode }}&categoria={{ params.categoria|urlencode }}&contrato_id={{ params.contrato_id|urlencode }}&format=xlsx" class="button export-link">Exportar completo (XLSX)</a>
+    <span style="opacity:0.6;">•</span>
+    <form method="get" action="{% url 'export_results' %}" style="display:flex; gap:8px; align-items:center;">
+      <input type="hidden" name="cidade" value="{{ params.cidade }}" />
+      <input type="hidden" name="bairro" value="{{ params.bairro }}" />
+      <input type="hidden" name="categoria" value="{{ params.categoria }}" />
+      <input type="hidden" name="contrato_id" value="{{ params.contrato_id }}" />
+      <label>De linha: <input type="number" name="start" min="1" placeholder="1" required /></label>
+      <label>Até linha: <input type="number" name="end" min="1" placeholder="100" required /></label>
+      <input type="hidden" name="format" value="csv" />
+      <button type="submit" class="export-link">Exportar CSV (range)</button>
+    </form>
+    <form method="get" action="{% url 'export_results' %}" style="display:flex; gap:8px; align-items:center;">
+      <input type="hidden" name="cidade" value="{{ params.cidade }}" />
+      <input type="hidden" name="bairro" value="{{ params.bairro }}" />
+      <input type="hidden" name="categoria" value="{{ params.categoria }}" />
+      <input type="hidden" name="contrato_id" value="{{ params.contrato_id }}" />
+      <label>De linha: <input type="number" name="start" min="1" placeholder="1" required /></label>
+      <label>Até linha: <input type="number" name="end" min="1" placeholder="100" required /></label>
+      <input type="hidden" name="format" value="xlsx" />
+      <button type="submit" class="export-link">Exportar XLSX (range)</button>
+    </form>
+  </div>
+
+  <div class="kv">
+    <section>
+      <h2>Métricas de Categoria</h2>
+      <p>Total categorizados (SHP + MET): {{ category_total|default:0 }}</p>
+      <table>
+        <thead>
+          <tr><th>Categoria</th><th>Quantidade</th></tr>
+        </thead>
+        <tbody>
+          {% for c in category_counts %}
+            <tr><td>{{ c.label }}</td><td>{{ c.count }}</td></tr>
+          {% empty %}
+            <tr><td colspan="2">Sem dados de categorias para os filtros atuais.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+    <section>
+      <h2>Distribuição por Categoria</h2>
+      <canvas id="pieCanvas" width="320" height="320"></canvas>
+      <div id="pieLegend"></div>
+    </section>
+    <section>
+      <h2>Ajuda</h2>
+      <p>As métricas consideram apenas itens com correspondência em SHP e MET, respeitando os filtros aplicados acima.</p>
+    </section>
+  </div>
+
+  {{ category_counts|json_script:'categoryData' }}
+  {{ category_total|json_script:'categoryTotal' }}
+
+  <script>
+  // Overlay de carregamento para exportação
+  (function(){
+    const overlay = document.createElement('div');
+    overlay.id = 'loadingOverlay';
+    overlay.style.position = 'fixed';
+    overlay.style.inset = '0';
+    overlay.style.background = 'rgba(0,0,0,0.35)';
+    overlay.style.display = 'none';
+    overlay.style.alignItems = 'center';
+    overlay.style.justifyContent = 'center';
+    const box = document.createElement('div');
+    box.style.background = '#fff';
+    box.style.color = '#111';
+    box.style.padding = '16px';
+    box.style.border = '1px solid #ddd';
+    box.style.borderRadius = '6px';
+    box.style.minWidth = '280px';
+    const text = document.createElement('div');
+    text.className = 'text';
+    text.textContent = 'Gerando arquivo de exportação…';
+    text.style.marginBottom = '8px';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'close';
+    closeBtn.textContent = 'Fechar';
+    closeBtn.addEventListener('click', function(){ overlay.style.display = 'none'; });
+    box.appendChild(text);
+    box.appendChild(closeBtn);
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+
+    function showOverlay(){ overlay.style.display = 'flex'; }
+    function hideOverlay(){ overlay.style.display = 'none'; }
+    let hideTimer = null;
+    function scheduleHide(){
+      if (hideTimer) clearTimeout(hideTimer);
+      hideTimer = setTimeout(hideOverlay, 15000);
+    }
+    window.addEventListener('focus', function(){ hideOverlay(); });
+    const links = document.querySelectorAll('a.export-link');
+    links.forEach(function(a){
+      a.addEventListener('click', function(){
+        showOverlay();
+        scheduleHide();
+      });
+    });
+  })();
+
+  (function(){
+    const data = JSON.parse(document.getElementById('categoryData').textContent || '[]');
+    const total = JSON.parse(document.getElementById('categoryTotal').textContent || '0');
+    const canvas = document.getElementById('pieCanvas');
+    if (!canvas || !data.length || !total) return;
+    const ctx = canvas.getContext('2d');
+    const cx = canvas.width/2, cy = canvas.height/2, r = Math.min(cx, cy) - 10;
+    const colors = ["#4e79a7","#f28e2b","#e15759","#76b7b2","#59a14f","#edc949","#af7aa1","#ff9da7","#9c755f","#bab0ab"];
+    let start = -Math.PI/2;
+    const legend = document.getElementById('pieLegend');
+    const ul = document.createElement('ul');
+    ul.style.listStyle = 'none';
+    ul.style.padding = '0';
+    ul.style.margin = '8px 0';
+    data.forEach((d,i)=>{
+      const frac = d.count / total;
+      const end = start + frac * 2 * Math.PI;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, r, start, end);
+      ctx.closePath();
+      ctx.fillStyle = colors[i % colors.length];
+      ctx.fill();
+      const pct = Math.round(frac * 1000) / 10; // 0.1% precisão
+      const li = document.createElement('li');
+      const swatch = document.createElement('span');
+      swatch.style.display = 'inline-block';
+      swatch.style.width = '12px';
+      swatch.style.height = '12px';
+      swatch.style.background = colors[i % colors.length];
+      swatch.style.marginRight = '6px';
+      li.appendChild(swatch);
+      li.appendChild(document.createTextNode(d.label + ': ' + d.count + ' (' + pct + '%)'));
+      ul.appendChild(li);
+      start = end;
+    });
+    while (legend.firstChild) legend.removeChild(legend.firstChild);
+    legend.appendChild(ul);
+  })();
+  </script>
+
+  <div class="filters" style="margin-top: 8px;">
+    <form method="post" action="{% url 'admin_categorize' %}" style="display:flex; gap:8px; align-items:center;">
+      {% csrf_token %}
+      <input type="password" name="token" placeholder="Token administrativo" />
+      <button type="submit">Reexecutar categorização</button>
+    </form>
+    {% if params.categorizar == 'ok' %}
+      <span style="color: green;">Categorização reexecutada com sucesso e métricas registradas.</span>
+    {% endif %}
+  </div>
+
+  <div class="filters" style="margin-top: 8px;">
+    <form method="post" action="{% url 'admin_upload_shp_met' %}" enctype="multipart/form-data" style="display:flex; gap:8px; align-items:center;">
+      {% csrf_token %}
+      <input type="password" name="token" placeholder="Token administrativo" />
+      <label>Arquivo SHP (XLSX/CSV): <input type="file" name="shp_file" accept=".xlsx,.csv" required /></label>
+      <label>Arquivo MET (XLSX/CSV): <input type="file" name="met_file" accept=".xlsx,.csv" required /></label>
+      <button type="submit">Carregar SHP + MET</button>
+    </form>
+    {% if params.upload == 'ok' %}
+      <span style="color: green;">Upload e ingestão de SHP+MET concluídos, categorização atualizada.</span>
+    {% endif %}
+  </div>
+
+  <div class="filters" style="margin-top: 8px;">
+    <form method="post" action="{% url 'admin_update_imoveis' %}" style="display:flex; gap:8px; align-items:center;">
+      {% csrf_token %}
+      <input type="password" name="token" placeholder="Token administrativo" />
+      <button type="submit">Atualizar Imoveis da API</button>
+    </form>
+    {% if params.imoveis_update == 'ok' %}
+      <span style="color: green;">Atualização da coleção Imoveis executada com sucesso.</span>
+    {% endif %}
+  </div>
+
+  <div style="overflow: auto; max-height: 70vh; border: 1px solid #ddd;">
+  <table>
+    <caption>Resultados ({{ items|length }}) — role para visualizar todos</caption>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Estado</th>
+        <th>Cidade</th>
+        <th>Bairro</th>
+        <th>Quadra</th>
+        <th>Lote</th>
+        <th>Reurb-E</th>
+        <th>Status do Processo</th>
+        <th>Nome do Beneficiário</th>
+        <th>CPF do Beneficiário</th>
+        <th>RG do Beneficiário</th>
+        <th>Órg. Exp. RG Benef.</th>
+        <th>Mãe do Benef</th>
+        <th>Pai do Benef</th>
+        <th>Estado Civil</th>
+        <th>Estado Civil (União Estável)</th>
+        <th>Regime de Cadamento</th>
+        <th>Nacionalidade do Beneficiário</th>
+        <th>Profissão</th>
+        <th>Nome do Cônjuge</th>
+        <th>CPF do Cônjuge</th>
+        <th>RG do Cônjuge</th>
+        <th>Órg. Exp. RG Conj.</th>
+        <th>Profissão do Cônjuge</th>
+        <th>snapshot_date (Ecoleta)</th>
+        <th>lat (SHP)</th>
+        <th>long (SHP)</th>
+        <th>uso (SHP)</th>
+        <th>destinacao (SHP)</th>
+        <th>ambiental (SHP)</th>
+        <th>risco (SHP)</th>
+        <th>categoria (SHP)</th>
+        <th>registro (SHP)</th>
+        <th>snapshot_date (SHP)</th>
+        <th>area_lote (MET)</th>
+        <th>perimetro_lote (MET)</th>
+        <th>snapshot_date (MET)</th>
+        <th>meta1</th>
+        <th>meta2</th>
+        <th>etapa31</th>
+        <th>etapa32</th>
+        <th>etapa33</th>
+        <th>crf</th>
+        <th>protocolo</th>
+        <th>Contrato</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for it in items %}
+      <tr>
+        <td>{{ forloop.counter }}</td>
+        <td>{{ it.Estado }}</td>
+        <td>{{ it.Cidade }}</td>
+        <td>{{ it.Bairro }}</td>
+        <td>{{ it.Quadra }}</td>
+        <td>{{ it.Lote }}</td>
+        <td>{{ it.ReurbE }}</td>
+        <td>{{ it.StatusProcesso }}</td>
+        <td>{{ it.NomeBeneficiario }}</td>
+        <td>{{ it.CPFBeneficiario }}</td>
+        <td>{{ it.RGBeneficiario }}</td>
+        <td>{{ it.OrgaoExpRGBenef }}</td>
+        <td>{{ it.MaeBenef }}</td>
+        <td>{{ it.PaiBenef }}</td>
+        <td>{{ it.EstadoCivil }}</td>
+        <td>{{ it.EstadoCivilUniaoEstavel }}</td>
+        <td>{{ it.RegimeCadamento }}</td>
+        <td>{{ it.NacionalidadeBeneficiario }}</td>
+        <td>{{ it.Profissao }}</td>
+        <td>{{ it.NomeConjuge }}</td>
+        <td>{{ it.CPFConjuge }}</td>
+        <td>{{ it.RGConjuge }}</td>
+        <td>{{ it.OrgaoExpRGConjuge }}</td>
+        <td>{{ it.ProfissaoConjuge }}</td>
+        <td>{{ it.EcoletaSnapshot }}</td>
+        <td>{{ it.SHP_lat }}</td>
+        <td>{{ it.SHP_long }}</td>
+        <td>{{ it.SHP_uso }}</td>
+        <td>{{ it.SHP_destinacao }}</td>
+        <td>{{ it.SHP_ambiental }}</td>
+        <td>{{ it.SHP_risco }}</td>
+        <td>{{ it.SHP_categoria }}</td>
+        <td>{{ it.SHP_registro }}</td>
+        <td>{{ it.SHPSnapshot }}</td>
+        <td>{{ it.area_lote }}</td>
+        <td>{{ it.perimetro_lote }}</td>
+        <td>{{ it.METSnapshot }}</td>
+        <td>{{ it.meta1 }}</td>
+        <td>{{ it.meta2 }}</td>
+        <td>{{ it.etapa31 }}</td>
+        <td>{{ it.etapa32 }}</td>
+        <td>{{ it.etapa33 }}</td>
+        <td>{{ it.crf }}</td>
+        <td>{{ it.protocolo }}</td>
+        <td>{{ it.ContratoNome }}</td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="46">Nenhum resultado encontrado.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</body>
+</html>

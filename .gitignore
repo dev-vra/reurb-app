@@ -1,0 +1,32 @@
+# Python/Django
+__pycache__/
+*.py[cod]
+*.egg-info/
+.DS_Store
+
+# Virtual env
+.venv/
+
+# Environment and secrets
+.env
+
+# Logs and temp
+*.log
+*.tmp
+
+# App uploads and generated files
+uploads/
+*.sqlite3
+
+# Data files
+*.xlsx
+*.json
+
+# Allowlist de JSON necessários ao app
+!contracts.json
+!benef_mato_grosso.json
+
+# Node/JS (in case of future frontend)
+node_modules/
+dist/
+
